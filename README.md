@@ -87,6 +87,10 @@ CI example:
 
 No secrets or environment variables are required except `SECRET` for `--publish`. If Node's fetch needs a proxy in your environment, set `NODE_USE_ENV_PROXY=1`.
 
+## If testnet is reset
+
+Testnet is occasionally reset, which would make the transaction hashes above unresolvable. `node demo-testnet.mjs` recreates everything end to end (new contract, new publish, read back).
+
 ## Honest limits
 
 - It compares **interfaces** (the embedded contract spec), not behavior. A same-signature change that alters logic is invisible to it.
