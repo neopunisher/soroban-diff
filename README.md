@@ -4,6 +4,8 @@
 
 Built for Stellar Hacks: Full Orbit (developer tooling).
 
+**Why Stellar:** Soroban embeds each contract's interface in its wasm, so an upgrade can be checked from the two wasm files alone, and the verdict can be published to a contract on testnet.
+
 ## Who it is for
 
 Soroban teams that upgrade live contracts, multisig signers who approve upgrades, and auditors reviewing a release.
