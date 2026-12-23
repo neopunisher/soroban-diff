@@ -106,3 +106,12 @@ test('CLI rejects an invalid --fail-on value and a missing file', async () => {
   assert.equal(spawnSync('node', [cli, a, b]).status, 2);
   assert.equal(spawnSync('node', [cli, a, a]).status, 0);
 });
+
+test('reordering same-named parameters is risky, a pure rename stays a note', () => {
+  const fn = (names) => ({ functions: { transfer: { inputs: names.map((n) => ({ name: n, type: 'address' })), outputs: [] } }, structs: {}, unions: {}, enums: {}, errors: {}, events: {} });
+  const swapped = diffSpecs(fn(['from', 'to']), fn(['to', 'from']));
+  assert.deepEqual(swapped.map((x) => x.severity), ['risky']);
+  assert.equal(verdictOf(swapped), 'risky');
+  const renamed = diffSpecs(fn(['from', 'to']), fn(['src', 'dst']));
+  assert.deepEqual(renamed.map((x) => x.severity), ['note']);
+});

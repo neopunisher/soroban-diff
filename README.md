@@ -15,6 +15,7 @@ Soroban teams that upgrade live contracts, multisig signers who approve upgrades
 | Area | Examples | Severity |
 | --- | --- | --- |
 | Functions | removed; parameter types or return type changed | breaking |
+| Functions | same parameter names in a new order (positional callers may swap values) | risky |
 | Functions | new entry point that looks privileged (`set_*`, `admin`, `mint`, `pause`, `upgrade`, `fee`… taking an address) | risky |
 | Structs | field retyped, or a required field added (old stored values fail to decode) | breaking |
 | Structs | field removed (old values still decode but the data is dropped on the next write) | risky |
@@ -62,7 +63,7 @@ Requirements: Node 22.12+; Rust with `wasm32v1-none` only if you want to rebuild
 
 ```sh
 cd cli && npm install
-npm test                                                     # 14 tests for the diff engine and CLI exit codes
+npm test                                                     # 15 tests for the diff engine and CLI exit codes
 node soroban-diff.mjs ../samples/sample_v1.wasm ../samples/sample_v2.wasm
 node soroban-diff.mjs old.wasm new.wasm --json               # machine-readable
 node soroban-diff.mjs old.wasm new.wasm --fail-on risky      # stricter CI gate

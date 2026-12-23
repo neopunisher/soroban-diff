@@ -130,6 +130,13 @@ export function diffSpecs(a, b) {
     if (typesX !== typesY || x.outputs.join(',') !== y.outputs.join(',')) {
       add('breaking', 'function', `signature of \`${n}\` changed`, `${sig(x)}  =>  ${sig(y)}`);
     } else if (x.inputs.map((i) => i.name).join(',') !== y.inputs.map((i) => i.name).join(',')) {
+      const nx = x.inputs.map((i) => i.name), ny = y.inputs.map((i) => i.name);
+      const reordered = nx.length === ny.length && [...nx].sort().join(',') === [...ny].sort().join(',');
+      if (reordered) {
+        // same names, new order: the types still line up, so old callers compile and run but pass values to the wrong parameters
+        add('risky', 'function', `parameters of \`${n}\` were reordered`, `${sig(x)}  =>  ${sig(y)}; callers passing positional arguments may now swap values`);
+        continue;
+      }
       add('note', 'function', `parameter names of \`${n}\` changed`, `${sig(x)}  =>  ${sig(y)}`);
     }
   }
