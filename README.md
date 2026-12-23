@@ -1,0 +1,95 @@
+# soroban-diff: will this upgrade break my contract?
+
+`soroban-diff old.wasm new.wasm` reads the interface that every Soroban contract embeds in its wasm and tells you what an upgrade changes, classified as **breaking**, **risky** or a **note**. It exits non-zero on breaking changes, so it works as a CI gate. Reviewers can then publish their verdict on-chain, keyed by the two wasm hashes, so a team can look up what others concluded about exactly that old → new pair before it calls `update_current_contract_wasm`.
+
+Built for Stellar Hacks: Full Orbit (developer tooling).
+
+## Who it is for
+
+Soroban teams that upgrade live contracts, multisig signers who approve upgrades, and auditors reviewing a release.
+
+## What it checks
+
+| Area | Examples | Severity |
+| --- | --- | --- |
+| Functions | removed; parameter types or return type changed | breaking |
+| Functions | new entry point that looks privileged (`set_*`, `admin`, `mint`, `pause`, `upgrade`, `fee`… taking an address) | risky |
+| Structs | field added, removed or retyped (stored values fail to decode) | breaking |
+| Unions / storage keys | case removed or payload changed (keys become unreachable). Order is ignored, because cases are tagged by name | breaking |
+| Enums / error enums | case removed or renumbered (including "code 1 now means X") | breaking |
+| Events | removed or reshaped | risky |
+| Meta | Rust / SDK / protocol version changes, parameter renames, added items | note |
+
+Example, on the included samples (`samples/sample_v1.wasm` → `sample_v2.wasm`):
+
+```
+VERDICT: BREAKING  (8 breaking, 1 risky, 4 notes)
+
+BREAKING [function] removed `position`
+BREAKING [function] signature of `withdraw` changed
+           (from: address, amount: i128) -> result<void, Error>  =>  (from: address, to: address, amount: i128) -> i128
+BREAKING [type] `Position.amount` changed i128 -> u128
+BREAKING [type] `DataKey::Owner` removed
+           storage keys written under this case become unreachable
+BREAKING [type] error `Error::NotOwner` (=1) removed
+           code 1 now means `Insufficient`
+RISKY    [function] new privileged-looking entry point `set_fee`
+...
+```
+
+## On-chain proof (testnet, run of 2026-12-21)
+
+| Item | Value |
+| --- | --- |
+| report-registry contract | `CB53XUVVU76O5MMNQLSQEFBGPNHRP3UK65SLBTRL7GH4HZ4JVKZ5AQJT` |
+| Deploy tx | `2b4765bcad56722ab66c621687d040905eda7684ef2eae8657c65806717d7ac9` |
+| Publish tx (sample v1 → v2, verdict breaking: 8 breaking, 1 risky) | `db31686812429240d6f437230e4bebf8d78b4e0a9884c0f354ab75873292af21` |
+| old wasm sha256 | `20dd2e15d32d08a03cc5fd5f4c6600c99b5c88b861b1bd3e9c6c1a9c87c5f9aa` |
+| new wasm sha256 | `d99f778b5447aeebae669f347e3e7acd5d59e1b943355948973380794123dc3a` |
+
+Read it back without trusting this README: `node soroban-diff.mjs lookup ../samples/sample_v1.wasm ../samples/sample_v2.wasm --registry CB53XUVVU76O5MMNQLSQEFBGPNHRP3UK65SLBTRL7GH4HZ4JVKZ5AQJT`
+
+## How to run
+
+Requirements: Node 22.12+; Rust with `wasm32v1-none` only if you want to rebuild the contracts.
+
+```sh
+cd cli && npm install
+npm test                                                     # 9 tests for the diff engine
+node soroban-diff.mjs ../samples/sample_v1.wasm ../samples/sample_v2.wasm
+node soroban-diff.mjs old.wasm new.wasm --json               # machine-readable
+node soroban-diff.mjs old.wasm new.wasm --fail-on risky      # stricter CI gate
+
+# publish / look up on testnet (SECRET is a funded testnet secret key)
+SECRET=S... node soroban-diff.mjs old.wasm new.wasm --publish --registry C... --uri <where the full report lives>
+node soroban-diff.mjs lookup old.wasm new.wasm --registry C...
+
+# end-to-end testnet demo: deploys a registry, publishes the sample report, reads it back
+node demo-testnet.mjs
+```
+
+Contract side (the registry has 6 unit tests):
+
+```sh
+rustup target add wasm32v1-none
+export STELLAR_CLI_VERSION=30.0.1   # soroban-sdk 30 needs this outside the stellar CLI
+cargo test
+cargo build --release --target wasm32v1-none
+```
+
+CI example:
+
+```yaml
+- run: node cli/soroban-diff.mjs build/prev.wasm target/wasm32v1-none/release/mycontract.wasm
+```
+
+No secrets or environment variables are required except `SECRET` for `--publish`. If Node's fetch needs a proxy in your environment, set `NODE_USE_ENV_PROXY=1`.
+
+## Honest limits
+
+- It compares **interfaces** (the embedded contract spec), not behavior. A same-signature change that alters logic is invisible to it.
+- It cannot tell which types are actually stored. Every struct change is reported as breaking because it *would* be if the type is stored or passed between versions.
+- The "privileged-looking function" check is a name heuristic and will have false positives and misses.
+- Contracts built without the SDK's spec section cannot be analysed.
+- The registry stores verdicts that **anyone** can publish. It is a notebook of opinions, not an audit. `worst_verdict` is simply the highest verdict among reviewers.
+- Unaudited. Testnet only.

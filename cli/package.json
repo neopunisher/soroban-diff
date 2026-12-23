@@ -1,0 +1,9 @@
+{
+  "name": "soroban-diff",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "soroban-diff": "./soroban-diff.mjs" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@stellar/stellar-sdk": "^17.4.0" },
+  "engines": { "node": ">=22.12" }
+}
