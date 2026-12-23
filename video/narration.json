@@ -9,7 +9,7 @@
  },
  {
   "frame": "03-tests.png",
-  "text": "Fourteen tests cover the diff engine and the command line, including the cases that should not be flagged, like reordered union cases."
+  "text": "Fifteen tests cover the diff engine and the command line, including the cases that should not be flagged, like reordered union cases."
  },
  {
   "frame": "04-testnet-run.png",
