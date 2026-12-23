@@ -1,0 +1,30 @@
+[
+ {
+  "frame": "01-title.png",
+  "text": "This is soroban-diff, an entry for Stellar Hacks: Full Orbit. It answers one question: will this upgrade break my contract?"
+ },
+ {
+  "frame": "02-what.png",
+  "text": "Every Soroban contract carries its interface inside the wasm file. This tool reads two builds and reports what changed: removed functions, changed signatures, struct fields, storage keys and error codes. It sorts them into breaking, risky and notes, and exits with an error on breaking changes so it can gate a release. Reviewers can also publish their verdict on-chain, keyed by the two wasm hashes."
+ },
+ {
+  "frame": "03-tests.png",
+  "text": "Nine tests cover the diff engine, including the cases that should not be flagged, like reordered union cases."
+ },
+ {
+  "frame": "04-testnet-run.png",
+  "text": "Here it is on two sample versions of a vault contract. It finds eight breaking changes and one risky one: removed functions, a changed signature, a changed struct, a storage key that would be orphaned, and an error code that now means something else."
+ },
+ {
+  "frame": "04b-registry.png",
+  "text": "Then the verdict goes on-chain. This is the real testnet run: I deploy the registry contract, publish the report keyed by the two wasm hashes, and read it back."
+ },
+ {
+  "frame": "05-limits.png",
+  "text": "The honest limits: it compares interfaces, not behavior, so a logic change with the same signature is invisible. It can't tell which types are really stored, so it treats every struct change as breaking. And the registry is a notebook of opinions, not an audit."
+ },
+ {
+  "frame": "06-end.png",
+  "text": "The tool, the registry contract and the samples are in the repo. Thanks for watching."
+ }
+]
