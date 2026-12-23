@@ -14,10 +14,13 @@ Soroban teams that upgrade live contracts, multisig signers who approve upgrades
 | --- | --- | --- |
 | Functions | removed; parameter types or return type changed | breaking |
 | Functions | new entry point that looks privileged (`set_*`, `admin`, `mint`, `pause`, `upgrade`, `fee`… taking an address) | risky |
-| Structs | field added, removed or retyped (stored values fail to decode) | breaking |
+| Structs | field retyped, or a required field added (old stored values fail to decode) | breaking |
+| Structs | field removed (old values still decode but the data is dropped on the next write) | risky |
+| Structs | optional (`Option`) field added | note |
+| Any type | same name changes kind (struct ↔ union ↔ enum) | breaking |
 | Unions / storage keys | case removed or payload changed (keys become unreachable). Order is ignored, because cases are tagged by name | breaking |
 | Enums / error enums | case removed or renumbered (including "code 1 now means X") | breaking |
-| Events | removed or reshaped | risky |
+| Events | removed, topics or data format changed | risky |
 | Meta | Rust / SDK / protocol version changes, parameter renames, added items | note |
 
 Example, on the included samples (`samples/sample_v1.wasm` → `sample_v2.wasm`):
@@ -57,7 +60,7 @@ Requirements: Node 22.12+; Rust with `wasm32v1-none` only if you want to rebuild
 
 ```sh
 cd cli && npm install
-npm test                                                     # 9 tests for the diff engine
+npm test                                                     # 14 tests for the diff engine and CLI exit codes
 node soroban-diff.mjs ../samples/sample_v1.wasm ../samples/sample_v2.wasm
 node soroban-diff.mjs old.wasm new.wasm --json               # machine-readable
 node soroban-diff.mjs old.wasm new.wasm --fail-on risky      # stricter CI gate
@@ -93,9 +96,13 @@ Testnet is occasionally reset, which would make the transaction hashes above unr
 
 ## Honest limits
 
-- It compares **interfaces** (the embedded contract spec), not behavior. A same-signature change that alters logic is invisible to it.
-- It cannot tell which types are actually stored. Every struct change is reported as breaking because it *would* be if the type is stored or passed between versions.
-- The "privileged-looking function" check is a name heuristic and will have false positives and misses.
-- Contracts built without the SDK's spec section cannot be analysed.
+- **Only types the contract's spec lists can be compared.** Since SDK 28, `stellar contract build` strips spec entries that no function, event or error references. That usually removes storage-key enums and stored-only structs, so on contracts built that way their changes are invisible. The included samples keep those types because they were built with plain `cargo build`. When a build lists no user-defined types, the tool adds a "coverage" note saying so.
+- It compares **interfaces**, not behavior. A same-signature change that alters logic is invisible to it.
+- It cannot tell which types are actually stored. Retyping a struct field is reported as breaking because it *would* be if the type is stored or passed between versions.
+- Renaming a type or an enum/error case without changing its wire shape is reported as a change (a false positive).
+- The "privileged-looking function" check is a name heuristic that needs an address parameter; it will have false positives and misses (for example `upgrade(hash)` is only a note).
+- Contracts built without the SDK's spec section cannot be analysed (the tool exits with code 65).
 - The registry stores verdicts that **anyone** can publish. It is a notebook of opinions, not an audit. `worst_verdict` is simply the highest verdict among reviewers.
+- The registry keeps one list per old → new pair, so a pair that attracts very many reviewers (on the order of 150) would eventually stop accepting reports. Registry entries have no TTL extension. `lookup` funds a throwaway friendbot account for each read.
+- Exit codes: 0 compatible, 1 risky, 2 breaking (per `--fail-on`), 64 bad usage, 65 unreadable wasm, 66 missing file.
 - Unaudited. Testnet only.

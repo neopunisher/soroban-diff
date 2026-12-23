@@ -16,7 +16,10 @@ if (!oldPath || !newPath) {
   console.error('usage: soroban-diff <old.wasm> <new.wasm> [--json] [--fail-on breaking|risky] [--publish --registry C... --uri URL]\n       soroban-diff lookup <old.wasm> <new.wasm> --registry C...');
   process.exit(64);
 }
-const oldWasm = fs.readFileSync(oldPath), newWasm = fs.readFileSync(newPath);
+const failEarly = opt('--fail-on');
+if (failEarly !== undefined && !['breaking', 'risky'].includes(failEarly)) { console.error(`--fail-on must be 'breaking' or 'risky', got '${failEarly}'`); process.exit(64); }
+let oldWasm, newWasm;
+try { oldWasm = fs.readFileSync(oldPath); newWasm = fs.readFileSync(newPath); } catch (e) { console.error(`cannot read input: ${e.message}`); process.exit(66); }
 
 if (lookup) {
   const { lookupReports } = await import('./registry.mjs');
@@ -25,7 +28,8 @@ if (lookup) {
   process.exit(0);
 }
 
-const report = compare(oldWasm, newWasm);
+let report;
+try { report = compare(oldWasm, newWasm); } catch (e) { console.error(`cannot analyse these files: ${e.message}`); process.exit(65); }
 console.log(flag('--json') ? JSON.stringify(report, null, 2) : render(report));
 
 if (flag('--publish')) {
@@ -39,4 +43,5 @@ if (flag('--publish')) {
 }
 
 const failOn = opt('--fail-on') ?? 'breaking';
+if (!(failOn in VERDICT_CODE) || failOn === 'compatible') { console.error(`--fail-on must be 'breaking' or 'risky', got '${failOn}'`); process.exit(64); }
 process.exit(VERDICT_CODE[report.verdict] >= VERDICT_CODE[failOn] ? VERDICT_CODE[report.verdict] : 0);

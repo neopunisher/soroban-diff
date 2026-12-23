@@ -92,6 +92,7 @@ export function readSpec(wasm) {
     } else if (/EventV0$/.test(kind)) {
       s.events[b.name] = {
         topics: (b.prefix_topics ?? []).join('/'),
+        data_format: String(b.data_format ?? ''),
         params: b.params.map((p) => `${p.name}:${typeStr(p.type)}${String(p.location).includes('topic') ? '(topic)' : ''}`),
       };
     }
@@ -108,10 +109,23 @@ export function diffSpecs(a, b) {
   const f = [];
   const add = (severity, area, message, detail) => f.push({ severity, area, message, ...(detail ? { detail } : {}) });
 
+  // a type name that changed kind (struct <-> union <-> enum) no longer decodes old values
+  const kindOf = (spec, n) => ['structs', 'unions', 'enums', 'errors'].find((k) => n in spec[k]);
+  for (const k of ['structs', 'unions', 'enums', 'errors']) {
+    for (const n of Object.keys(a[k])) {
+      const nk = kindOf(b, n);
+      if (nk && nk !== k) add('breaking', 'type', `\`${n}\` changed kind (${k.slice(0, -1)} -> ${nk.slice(0, -1)})`, 'values of this type will fail to decode');
+    }
+  }
+
   // functions
   for (const n of Object.keys(a.functions)) {
     if (!(n in b.functions)) { add('breaking', 'function', `removed \`${n}\``, `callers of ${n}${sig(a.functions[n])} will fail`); continue; }
     const x = a.functions[n], y = b.functions[n];
+    if (n === '__constructor') {
+      if (JSON.stringify(x) !== JSON.stringify(y)) add('note', 'function', 'constructor changed', 'the constructor only runs at deploy time, not on upgrade');
+      continue;
+    }
     const typesX = x.inputs.map((i) => i.type).join(','), typesY = y.inputs.map((i) => i.type).join(',');
     if (typesX !== typesY || x.outputs.join(',') !== y.outputs.join(',')) {
       add('breaking', 'function', `signature of \`${n}\` changed`, `${sig(x)}  =>  ${sig(y)}`);
@@ -126,21 +140,25 @@ export function diffSpecs(a, b) {
     else add('note', 'function', `added \`${n}\``, sig(b.functions[n]));
   }
 
-  // structs: stored/serialized by field name, so any field change breaks old values
+  // structs are stored as maps keyed by field name: retyping a field or adding a required one breaks old values
   for (const n of Object.keys(a.structs)) {
-    if (!(n in b.structs)) { add('risky', 'type', `struct \`${n}\` removed`, 'old stored values of this type can no longer be read'); continue; }
+    if (!(n in b.structs)) { if (kindOf(b, n)) continue; add('risky', 'type', `struct \`${n}\` removed`, 'old stored values of this type can no longer be read'); continue; }
     const x = a.structs[n], y = b.structs[n];
     for (const k of Object.keys(x)) {
-      if (!(k in y)) add('breaking', 'type', `\`${n}.${k}\` removed`, 'values stored with the old shape will fail to decode');
+      if (!(k in y)) add('risky', 'type', `\`${n}.${k}\` removed`, 'old stored values still decode (the extra field is ignored), but the data is dropped the next time the value is written');
       else if (x[k] !== y[k]) add('breaking', 'type', `\`${n}.${k}\` changed ${x[k]} -> ${y[k]}`, 'values stored with the old shape will fail to decode');
     }
-    for (const k of Object.keys(y)) if (!(k in x)) add('breaking', 'type', `\`${n}.${k}\` added (${y[k]})`, 'old stored values lack this field and will fail to decode');
+    for (const k of Object.keys(y)) {
+      if (k in x) continue;
+      if (/^option</.test(y[k])) add('note', 'type', `\`${n}.${k}\` added (${y[k]})`, 'optional fields decode from old values as none');
+      else add('breaking', 'type', `\`${n}.${k}\` added (${y[k]})`, 'old stored values lack this required field and will fail to decode');
+    }
   }
   for (const n of Object.keys(b.structs)) if (!(n in a.structs)) add('note', 'type', `struct \`${n}\` added`);
 
   // unions (tagged by case name, so order does not matter)
   for (const n of Object.keys(a.unions)) {
-    if (!(n in b.unions)) { add('risky', 'type', `union \`${n}\` removed`); continue; }
+    if (!(n in b.unions)) { if (kindOf(b, n)) continue; add('risky', 'type', `union \`${n}\` removed`); continue; }
     const x = a.unions[n], y = b.unions[n];
     for (const k of Object.keys(x)) {
       if (!(k in y)) add('breaking', 'type', `\`${n}::${k}\` removed`, isKeyType(n) ? 'storage keys written under this case become unreachable' : 'values using this case will fail to decode');
@@ -153,7 +171,7 @@ export function diffSpecs(a, b) {
   // integer enums and error enums are identified by number
   for (const [label, A, B] of [['enum', a.enums, b.enums], ['error', a.errors, b.errors]]) {
     for (const n of Object.keys(A)) {
-      if (!(n in B)) { add('risky', 'type', `${label} \`${n}\` removed`); continue; }
+      if (!(n in B)) { if (kindOf(b, n)) continue; add('risky', 'type', `${label} \`${n}\` removed`); continue; }
       for (const [k, v] of Object.entries(A[n])) {
         if (!(k in B[n])) {
           const hit = Object.entries(B[n]).find(([, v2]) => v2 === v);
@@ -190,8 +208,15 @@ export const VERDICT_CODE = { compatible: 0, risky: 1, breaking: 2 };
 
 export function compare(oldWasm, newWasm) {
   customSections(oldWasm); customSections(newWasm); // validates the wasm header
+  const specA = readSpec(oldWasm), specB = readSpec(newWasm);
+  const nTypes = (sp) => ['structs', 'unions', 'enums', 'errors'].reduce((t, k) => t + Object.keys(sp[k]).length, 0);
+  const coverage = [];
+  if (nTypes(specA) === 0 || nTypes(specB) === 0) {
+    coverage.push({ severity: 'note', area: 'coverage', message: 'one of the builds lists no user-defined types', detail: 'SDK 28+ strips types that no function, event or error references (this includes storage-key enums and stored structs), so changes to them cannot be seen from the wasm alone' });
+  }
   const findings = [
-    ...diffSpecs(readSpec(oldWasm), readSpec(newWasm)),
+    ...coverage,
+    ...diffSpecs(specA, specB),
     ...diffMeta(readMeta(oldWasm), readMeta(newWasm)),
   ];
   findings.sort((x, y) => SEV[y.severity] - SEV[x.severity]);

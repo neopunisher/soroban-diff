@@ -65,3 +65,44 @@ test('typeStr renders nested types', () => {
 test('rejects non-wasm input', () => {
   assert.throws(() => compare(Buffer.from('nope nope nope'), w('sample_v1')), /not a wasm/);
 });
+
+const empty = () => ({ functions: {}, structs: {}, unions: {}, enums: {}, errors: {}, events: {} });
+
+test('struct: added Option field is a note, added required field breaks, removed field is risky', () => {
+  const a = { ...empty(), structs: { P: { owner: 'address', amount: 'i128' } } };
+  const opt = { ...empty(), structs: { P: { owner: 'address', amount: 'i128', note: 'option<u32>' } } };
+  const req = { ...empty(), structs: { P: { owner: 'address', amount: 'i128', fee: 'u32' } } };
+  const gone = { ...empty(), structs: { P: { amount: 'i128' } } };
+  assert.equal(verdictOf(diffSpecs(a, opt)), 'compatible');
+  assert.equal(verdictOf(diffSpecs(a, req)), 'breaking');
+  assert.equal(verdictOf(diffSpecs(a, gone)), 'risky');
+});
+
+test('a type that changes kind under the same name is breaking', () => {
+  const a = { ...empty(), structs: { T: { x: 'u32' } } };
+  const b = { ...empty(), unions: { T: { A: '' } } };
+  const f = diffSpecs(a, b);
+  assert.equal(verdictOf(f), 'breaking');
+  assert.ok(f.some((x) => x.message.includes('changed kind')));
+});
+
+test('event data format change is risky', () => {
+  const ev = (fmt) => ({ ...empty(), events: { E: { topics: 't', data_format: fmt, params: [] } } });
+  assert.equal(verdictOf(diffSpecs(ev('map'), ev('vec'))), 'risky');
+});
+
+test('constructor changes are only a note', () => {
+  const fn = (t) => ({ ...empty(), functions: { __constructor: { inputs: [{ name: 'a', type: t }], outputs: [] } } });
+  assert.equal(verdictOf(diffSpecs(fn('u32'), fn('u64'))), 'compatible');
+});
+
+test('CLI rejects an invalid --fail-on value and a missing file', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const cli = new URL('./soroban-diff.mjs', import.meta.url).pathname;
+  const a = new URL('../samples/sample_v1.wasm', import.meta.url).pathname;
+  const b = new URL('../samples/sample_v2.wasm', import.meta.url).pathname;
+  assert.equal(spawnSync('node', [cli, a, b, '--fail-on', 'warning']).status, 64);
+  assert.equal(spawnSync('node', [cli, a, '/nonexistent.wasm']).status, 66);
+  assert.equal(spawnSync('node', [cli, a, b]).status, 2);
+  assert.equal(spawnSync('node', [cli, a, a]).status, 0);
+});
