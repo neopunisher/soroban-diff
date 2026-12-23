@@ -51,6 +51,8 @@ Read it back without trusting this README: `node soroban-diff.mjs lookup ../samp
 
 ## How to run
 
+**One command:** `make demo` (builds, installs dependencies and runs the demo; needs Rust and Node 22.12+; `make test` runs the unit tests only). The step-by-step version is below.
+
 Requirements: Node 22.12+; Rust with `wasm32v1-none` only if you want to rebuild the contracts.
 
 ```sh
