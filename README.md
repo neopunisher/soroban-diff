@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/banner.png" alt="soroban-diff" width="100%"></p>
+
 # soroban-diff: will this upgrade break my contract?
 
 `soroban-diff old.wasm new.wasm` reads the interface that every Soroban contract embeds in its wasm and tells you what an upgrade changes, classified as **breaking**, **risky** or a **note**. It exits non-zero on breaking changes, so it works as a CI gate. Reviewers can then publish their verdict on-chain, keyed by the two wasm hashes, so a team can look up what others concluded about exactly that old → new pair before it calls `update_current_contract_wasm`.
